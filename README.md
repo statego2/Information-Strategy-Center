@@ -1,25 +1,19 @@
-# Information & Strategy Center
+# Κέντρο Πληροφοριών & Στρατηγικής
 
-Hybrid Information + Strategy workspace. Early browser prototype, not yet a packaged native macOS app.
+Ενιαίο σκοτεινό περιβάλλον με δύο ταυτόχρονα ορατά πεδία. Χωρίς tabs ή προκατασκευασμένες κάρτες.
 
-## Run on macOS
+## macOS (Apple Silicon, macOS 13+)
 
-```sh
-git clone https://github.com/statego2/Information-Strategy-Center.git
-cd Information-Strategy-Center
-python3 -m http.server 8765 --bind 127.0.0.1
-```
+[Releases](https://github.com/statego2/Information-Strategy-Center/releases): όταν ολοκληρωθεί το build, αποσυμπίεσε το `Information-Strategy-Center-macOS-arm64.zip` και μετακίνησε την εφαρμογή στο Applications. Το build έχει ad-hoc υπογραφή, όχι Apple notarization. Εναλλακτικά, με εγκατεστημένα Xcode Command Line Tools, τρέξε `bash build-mac.sh` από το repository και εγκατέστησε την εφαρμογή από το `dist`.
 
-Open http://127.0.0.1:8765 in Safari or Chrome. Keep the same browser and port for local storage. Export JSON backups regularly. Example cards are fictional; clear them to start.
+Το κουμπί «Ενημέρωση» κατεβάζει το `index.html` από το main μέσω HTTPS, ελέγχει το Git blob hash, αποθηκεύει την προηγούμενη διεπαφή και την επαναφέρει αν η νέα δεν εκκινήσει. Δεν ενημερώνει το native εκτελέσιμο, το οποίο χρειάζεται νέα έκδοση εφαρμογής. Δεν πρόκειται για υπογεγραμμένο μηχανισμό Sparkle.
 
-## Acceptance checks
+Τα δεδομένα αποθηκεύονται σε `~/Library/Application Support/InformationStrategyCenter/workspace.json`. Εισαγωγή/εξαγωγή από το μενού ⋯. Για μεταφορά δεδομένων από browser, εξαγωγή JSON εκεί και εισαγωγή στην εφαρμογή. Μην ανεβάζεις προσωπικά δεδομένα στο δημόσιο repo.
 
-1. Create an information card and a strategy card.
-2. Link the strategy card to the information card through its editor.
-3. Edit or move the information card; the strategy card should show Review needed.
-4. Reload and verify persistence.
-5. Export JSON, then import it and verify the cards and links.
+## Browser preview
 
-Default columns are provisional. No cloud synchronization or analytics. Do not commit exported personal workspaces to the public repository.
+`open index.html` — η αυτόματη ενημέρωση λειτουργεί μόνο στο macOS host.
 
-Future: native macOS packaging, validation through daily use, then optional Personal OS and physical workspace integration.
+## Checks
+
+Δημιούργησε στήλες και κάρτες και στα δύο πεδία, σύνδεσε μια στρατηγική κάρτα με πληροφορία, άλλαξε την πληροφορία και έλεγξε την ένδειξη επανεξέτασης. Κλείσε/άνοιξε την εφαρμογή, έλεγξε την αποθήκευση και δοκίμασε ενημέρωση. Η εκτέλεση σε πραγματικό Mac και η οπτική επιβεβαίωση χρειάζονται δοκιμή.
