@@ -48,6 +48,47 @@ function relocateCard(d,id,s,p,column=null,before=null){const c=d.cards.find(x=>
 function reorder(d,kind,id,step){const arr=kind==="folder"?d.folders:d.cards;const a=arr.find(x=>x.id===id);if(!a)return false;const group=arr.filter(x=>x.space===a.space&&(kind==="folder"?x.parent===a.parent:x.column===a.column));const target=group[group.indexOf(a)+step];if(!target)return false;const i=arr.indexOf(a),j=arr.indexOf(target);[arr[i],arr[j]]=[arr[j],arr[i]];return true}
 function reorderFolderBefore(d,id,before){const a=d.folders.find(x=>x.id===id),b=d.folders.find(x=>x.id===before);if(!a||!b||a===b||a.space!==b.space||a.parent!==b.parent)return false;d.folders=d.folders.filter(x=>x!==a);d.folders.splice(d.folders.indexOf(b),0,a);return true}
 
+
+function mergeWorkspace(current,incoming){
+ if(!validateTree(current)||!validateTree(incoming))throw Error("invalid workspace");
+ const out=JSON.parse(JSON.stringify(current)),folderMap=new Map(),columnMap=new Map(),cardMap=new Map(),newCards=[];
+ const counts={folders:0,columns:0,cards:0,matched:0};
+ const norm=s=>s.trim().normalize("NFC").toLocaleLowerCase("el");
+ const folderIds=new Set(out.folders.map(f=>f.id)),cardIds=new Set(out.cards.map(c=>c.id)),allColumnIds=new Set(spaces.flatMap(s=>out.columns[s].map(c=>c.id)));
+ function free(id,used){let n=id;while(used.has(n))n=uid();used.add(n);return n}
+ // Existing entries win; incoming IDs and matched paths are mapped to actual locations.
+ let queue=[...incoming.folders];
+ while(queue.length){
+  const next=[];let progressed=false;
+  for(const x of queue){
+   if(x.parent!==null&&!folderMap.has(x.parent)){next.push(x);continue}
+   const parent=x.parent===null?null:folderMap.get(x.parent),s=parent?parent.space:x.space,p=parent?parent.id:null;
+   let y=out.folders.find(f=>f.id===x.id)||out.folders.find(f=>f.space===s&&f.parent===p&&norm(f.name)===norm(x.name));
+   if(!y){y={...x,id:free(x.id,folderIds),space:s,parent:p};out.folders.push(y);counts.folders++}else counts.matched++;
+   folderMap.set(x.id,y);progressed=true;
+  }
+  if(!progressed)throw Error("invalid folder order");queue=next;
+ }
+ for(const s of spaces)for(const x of incoming.columns[s]){
+  const p=parentOf(x),parent=p===null?null:folderMap.get(p),targetSpace=parent?parent.space:s,targetParent=parent?parent.id:null;
+  // A column is identified in its source field; loose groups match by destination folder.
+  let y=out.columns[targetSpace].find(c=>parentOf(c)===targetParent&&((!!c.loose&&!!x.loose)||(!c.loose&&!x.loose&&(c.id===x.id||norm(c.name)===norm(x.name)))));
+  if(!y){y={...x,id:free(x.id,allColumnIds),folder:targetParent};out.columns[targetSpace].push(y);counts.columns++}else counts.matched++;
+  columnMap.set(s+"\u0000"+x.id,{space:targetSpace,column:y.id});
+ }
+ for(const x of incoming.cards){
+  const loc=columnMap.get(x.space+"\u0000"+x.column);if(!loc)throw Error("missing column");
+  const dst=out.columns[loc.space].find(c=>c.id===loc.column);
+  // Match same title in the same folder (even when the user chose another column).
+  let y=out.cards.find(c=>c.id===x.id)||out.cards.find(c=>c.space===loc.space&&norm(c.title)===norm(x.title)&&parentOf(out.columns[c.space].find(col=>col.id===c.column))===parentOf(dst));
+  if(!y){y={...x,id:free(x.id,cardIds),space:loc.space,column:loc.column,links:[]};out.cards.push(y);newCards.push([x,y]);counts.cards++}else counts.matched++;
+  cardMap.set(x.id,y.id);
+ }
+ for(const [x,y] of newCards)y.links=[...new Set(x.links.map(id=>cardMap.get(id)).filter(id=>id&&id!==y.id))];
+ if(!validateTree(out))throw Error("invalid merged workspace");
+ return {data:out,counts};
+}
+
 const KEY="isc.workspace.v1",labels={information:"Πληροφορίες",strategy:"Στρατηγική"};
 const $=id=>document.getElementById(id);
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -88,7 +129,24 @@ function editCard(id,col,space,p=null){const old=data.cards.find(x=>x.id===id),c
 window.iscNativeLoaded=raw=>{try{data=raw?upgradeTree(JSON.parse(raw)):treeEmpty();blocked=false;render();native.postMessage({action:"ready"})}catch{ $("error").textContent="Αδυναμία φόρτωσης δεδομένων"}};window.iscNativeSaved=ok=>{$("error").textContent=ok?"":"Δεν αποθηκεύτηκε"};window.iscUpdateStatus=(message,busy)=>{$("update").disabled=busy;if(message)notice(message)};$("update").onclick=()=>{if(native){$("update").disabled=true;native.postMessage({action:"update"})}else notice("Η αυτόματη ενημέρωση απαιτεί την εφαρμογή macOS.")};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){close();$("tools").open=false}});
 $("export").onclick=()=>{$("tools").open=false;if(native){native.postMessage({action:"export",data:JSON.stringify(data,null,2)});return}const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=el("a");a.href=url;a.download="workspace-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
-$("import").onclick=()=>{$("tools").open=false;if(native){native.postMessage({action:"import"});return}$("file").click()};window.iscNativeImport=raw=>{try{const next=upgradeTree(JSON.parse(raw));if(confirm("Αντικατάσταση του τρέχοντος χώρου εργασίας;")){data=next;blocked=false;save()}}catch{notice("Μη έγκυρο αρχείο.")}};$("file").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const next=upgradeTree(JSON.parse(await f.text()));if(confirm("Αντικατάσταση του τρέχοντος χώρου εργασίας; Κράτησε πρώτα αντίγραφο ασφαλείας.")){if(blocked){try{const previous=localStorage.getItem(KEY);if(previous)localStorage.setItem(KEY+".recovery",previous);blocked=false}catch{notice("Η αποθήκευση δεν είναι διαθέσιμη.");return}}data=next;save()}}catch{notice("Μη έγκυρο αρχείο. Τα δεδομένα δεν άλλαξαν.")}finally{e.target.value=""}};
+
+function importWorkspace(raw){
+ if(blocked){notice("Δεν είναι διαθέσιμη η ασφαλής εισαγωγή: τα τρέχοντα δεδομένα δεν φορτώθηκαν.");return}
+ try{
+  const next=upgradeTree(JSON.parse(raw)),merged=mergeWorkspace(data,next),n=merged.counts;
+  const d=dialog("Εισαγωγή δεδομένων");
+  const msg=el("p","","Νέοι φάκελοι: "+n.folders+" · Νέες στήλες: "+n.columns+" · Νέες κάρτες: "+n.cards+".");
+  const info=el("p","","Οι υπάρχουσες καταχωρίσεις διατηρούνται. Όσα ταιριάζουν παραλείπονται ("+n.matched+").");
+  d.append(msg,info);
+  const a=el("div","actions");
+  a.append(btn("Ακύρωση","",close),btn("Συγχώνευση","primary",()=>{data=merged.data;save();close();notice("Εισήχθησαν "+n.folders+" φάκελοι και "+n.cards+" κάρτες.")}));
+  d.append(a);
+  const restore=el("details","links");restore.append(el("summary","","Επαναφορά αντιγράφου (αντικατάσταση)"),el("p","","Η επιλογή αυτή αντικαθιστά ολόκληρο τον χώρο εργασίας."),btn("Αντικατάσταση…","danger",()=>{if(confirm("Να αντικατασταθούν ΟΛΑ τα υπάρχοντα δεδομένα; Βεβαιώσου ότι έχεις εξαγάγει αντίγραφο ασφαλείας.")){data=next;save();close()}}));d.append(restore);
+ }catch{notice("Μη έγκυρο αρχείο. Τα δεδομένα δεν άλλαξαν.")}
+}
+$("import").onclick=()=>{$("tools").open=false;if(native){native.postMessage({action:"import"});return}$("file").click()};
+window.iscNativeImport=raw=>importWorkspace(raw);
+$("file").onchange=async e=>{try{const f=e.target.files[0];if(f)importWorkspace(await f.text())}catch{notice("Αδυναμία ανάγνωσης αρχείου.")}finally{e.target.value=""}};
 
 const divider=$("splitter"),splitWorkspace=divider.parentElement;
 let splitRatio=50;
