@@ -1,0 +1,28 @@
+name: Build macOS application
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos/**'
+      - 'build-mac.sh'
+      - 'index.html'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: macos-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Apple Silicon app
+        run: bash build-mac.sh
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="macos-${GITHUB_SHA:0:12}"
+          gh release create "$TAG" dist/Information-Strategy-Center-macOS-arm64.zip --target "$GITHUB_SHA" --title "macOS 0.3 — ${GITHUB_SHA:0:7}" --notes "Apple Silicon. Extract the archive and move the application to Applications. Ad-hoc signed, not notarized. The in-app updater refreshes the UI from main."
